@@ -1,7 +1,7 @@
 // Settings for the Ksheeramruth frontend.
 window.KS_CONFIG = {
   // Where the API runs. Local: http://localhost:8000   Live: your Render URL.
-  API: "https://ksheeramruth.onrender.com",
+  API: "https://ksheeramruth-3.onrender.com",
 
   // Where the maps open before a customer drops a pin. Set this to the middle of your delivery area.
   // [latitude, longitude] and a zoom level (5 = whole country, 13 = a town, 16 = a street).
