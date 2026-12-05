@@ -19,12 +19,10 @@ TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
 UPI_ID = os.getenv("UPI_ID", "8919507322@ibl").strip()
 UPI_NAME = os.getenv("UPI_NAME", "Ksheeramruth").strip()
 
-# SMTP is required to deliver password-reset links.
-SMTP_HOST = os.getenv("SMTP_HOST", "").strip()
-SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
-SMTP_USER = os.getenv("SMTP_USER", "").strip()
-SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
-SMTP_FROM = os.getenv("SMTP_FROM", SMTP_USER).strip()
+# Brevo's transactional email API uses HTTPS, so it works on hosts that block SMTP.
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "").strip()
+BREVO_FROM_EMAIL = os.getenv("BREVO_FROM_EMAIL", "").strip()
+BREVO_FROM_NAME = os.getenv("BREVO_FROM_NAME", "Ksheeramruth").strip()
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:3000").rstrip("/")
 
 # Delivery routes.

@@ -79,11 +79,12 @@ location" plans the remaining stops again. New assignments plan the route again.
 3. Cash-on-delivery customers pay the partner for each delivered day. The partner submits the day's
    cash handover in the portal; admin confirms when the office receives it.
 
-## Deploy (Render + Netlify)
+## Deploy (Render)
 API: build `pip install -r requirements.txt`, start `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-Set DATABASE_URL (Render Postgres), JWT_SECRET, CORS_ORIGINS (your Netlify URL), ADMIN_*, UPI_ID,
-SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD, SMTP_FROM, and FRONTEND_URL (your Netlify URL).
-Frontend: put the API URL in frontend/config.js, then drag the frontend folder onto Netlify.
+Set DATABASE_URL (Render Postgres), JWT_SECRET, CORS_ORIGINS (your frontend URL), ADMIN_*, UPI_ID,
+BREVO_API_KEY, BREVO_FROM_EMAIL, BREVO_FROM_NAME, and FRONTEND_URL (your frontend URL).
+The Brevo sender email must be verified in Brevo. Store the API key only in the backend service's environment.
+Deploy `frontend/` as a Render Static Site with no build command and `.` as its publish directory.
 
 The public OSRM server and OpenStreetMap tile server are free but for light use. For many partners,
 self-host OSRM or use a paid map provider.
