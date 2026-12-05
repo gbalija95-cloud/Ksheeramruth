@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session
 
 from app.config import FRONTEND_URL
 from app.database import get_db
-from app.email import send_password_reset
-from app.models import PasswordReset, Role, User
+from app.email import send_admin_password_reset_request, send_password_reset
+from app.models import PasswordReset, PasswordResetRequest, Role, User
 from app.schemas import LoginIn, PasswordResetConfirmIn, PasswordResetRequestIn, RegisterIn, user_out
 from app.security import current_user, hash_password, make_token, verify_password
 from app.utils import now_utc
@@ -63,6 +63,31 @@ def request_password_reset(body: PasswordResetRequestIn, db: Session = Depends(g
         except Exception:
             logger.exception("Password reset email delivery failed")
     return {"message": "If a customer account exists for that email, a password reset link has been sent."}
+
+
+@router.post("/password-reset/admin-request")
+def request_admin_password_reset(body: PasswordResetRequestIn, db: Session = Depends(get_db)):
+    """Queue a customer reset request for admin verification, with an optional email notification."""
+    generic_message = "If a customer account exists for that email, the admin has been notified to help with the reset."
+    user = db.scalar(select(User).where(User.email == body.email.lower(), User.role == Role.CUSTOMER.value))
+    if not user:
+        return {"message": generic_message}
+
+    pending = db.scalar(select(PasswordResetRequest).where(
+        PasswordResetRequest.user_id == user.id, PasswordResetRequest.status == "PENDING"
+    ))
+    if pending:
+        return {"message": generic_message}
+
+    request = PasswordResetRequest(user_id=user.id)
+    db.add(request)
+    db.commit()
+    try:
+        send_admin_password_reset_request(user.name, user.email, user.phone)
+    except Exception:
+        # The request remains visible in the authenticated admin portal even if email is unavailable.
+        logger.exception("Admin password reset request email delivery failed")
+    return {"message": generic_message}
 
 
 @router.post("/password-reset/confirm")

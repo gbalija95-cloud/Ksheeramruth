@@ -163,7 +163,8 @@
     const reg = mode === "register";
     const forgot = mode === "forgot";
     const reset = mode === "reset";
-    const recovery = forgot || reset;
+    const adminRequest = mode === "adminRequest";
+    const recovery = forgot || reset || adminRequest;
     root.innerHTML = `
       <div class="auth">
         <section class="auth-hero">
@@ -179,7 +180,7 @@
         </section>
         <section class="auth-form-side">
           <div class="auth-card card">
-            ${recovery ? `<h2>${reset ? "Choose a new password" : "Reset your password"}</h2><p>${reset ? "Set a new password for your customer account." : "Enter the email address on your customer account and we’ll send a reset link."}</p>` : `<div class="seg" role="tablist">
+            ${recovery ? `<h2>${reset ? "Choose a new password" : adminRequest ? "Ask the admin for help" : "Reset your password"}</h2><p>${reset ? "Set a new password for your customer account." : adminRequest ? "Enter your account email. The admin will verify your identity before creating a one-time reset link." : "Enter your email to receive a reset link, or ask the admin to help."}</p>` : `<div class="seg" role="tablist">
               <button type="button" class="${reg ? "" : "active"}" data-mode="login">Sign in</button>
               <button type="button" class="${reg ? "active" : ""}" data-mode="register">Create account</button>
             </div>`}
@@ -190,10 +191,10 @@
               ${reg || reset ? `<div class="field"><label for="a-pass">${reset ? "New password" : "Password"}</label><input id="a-pass" type="password" autocomplete="new-password" required><span class="hint">At least 8 characters.</span></div>` : ""}
               ${!reg && !recovery ? `<div class="field"><label for="a-pass">Password</label><input id="a-pass" type="password" autocomplete="current-password" required></div>` : ""}
               ${reg ? `<div class="field"><label for="a-addr">Delivery address <span class="hint">(optional)</span></label><textarea id="a-addr" autocomplete="street-address"></textarea></div>` : ""}
-              <button class="btn primary block" type="submit">${reg ? "Create account" : forgot ? "Send reset link" : reset ? "Update password" : "Sign in"}</button>
+              <button class="btn primary block" type="submit">${reg ? "Create account" : forgot ? "Send reset link" : adminRequest ? "Send request to admin" : reset ? "Update password" : "Sign in"}</button>
             </form>
             ${!recovery && !reg ? `<p class="footnote"><button type="button" class="text-button" data-mode="forgot">Forgot password?</button></p>` : ""}
-            ${recovery ? `<p class="footnote"><button type="button" class="text-button" data-mode="login">Back to sign in</button></p>` : `<p class="footnote">${reg ? "Delivery partner and admin accounts are created by the Ksheeramruth admin." : "Delivery partners and admins sign in here too."}</p>`}
+            ${recovery ? `<p class="footnote">${!reset ? `<button type="button" class="text-button" data-mode="${adminRequest ? "forgot" : "adminRequest"}">${adminRequest ? "Back to email reset" : "Request help from admin"}</button> · ` : ""}<button type="button" class="text-button" data-mode="login">Back to sign in</button></p>` : `<p class="footnote">${reg ? "Delivery partner and admin accounts are created by the Ksheeramruth admin." : "Delivery partners and admins sign in here too."}</p>`}
           </div>
         </section>
       </div>`;
@@ -209,7 +210,7 @@
         const data = reg
           ? await KS.api("/auth/register", { method: "POST", auth: false, body: { name: val("a-name"), email: val("a-email"), phone: val("a-phone"), password: pass, address: val("a-addr") || null } })
           : recovery
-            ? await KS.api(forgot ? "/auth/password-reset/request" : "/auth/password-reset/confirm", { method: "POST", auth: false, body: forgot ? { email: val("a-email") } : { token: KS.ui.resetToken, password: pass } })
+            ? await KS.api(reset ? "/auth/password-reset/confirm" : adminRequest ? "/auth/password-reset/admin-request" : "/auth/password-reset/request", { method: "POST", auth: false, body: reset ? { token: KS.ui.resetToken, password: pass } : { email: val("a-email") } })
             : await KS.api("/auth/login", { method: "POST", auth: false, body: { email: val("a-email"), password: pass } });
         if (recovery) {
           if (reset) { KS.ui.resetToken = null; KS.ui.authMode = "login"; KS.viewAuth(); }

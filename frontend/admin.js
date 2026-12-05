@@ -232,20 +232,25 @@
 
   /* ---------------------------------------------------------- delivery partners */
   async function customers() {
-    const list = await api("/admin/customers");
+    const [list, requests] = await Promise.all([api("/admin/customers"), api("/admin/password-reset-requests")]);
     KS.view().innerHTML = `
-      <div class="page-head"><h2>Customers</h2><p>Generate a one-time password reset link after verifying the customer through their registered phone number.</p></div>
+      <div class="page-head"><h2>Customers</h2><p>Verify identity through the customer's registered phone before creating a one-time password reset link.</p></div>
+      ${requests.length ? `<h3>Password reset requests</h3><div class="stack">${requests.map((r) => `
+        <article class="card pay-card"><div><h3>${esc(r.customer_name)}</h3><p>${esc(r.customer_email)} · <a href="tel:${esc(r.customer_phone)}">${esc(r.customer_phone)}</a></p>
+          <p class="hint">Requested ${esc(KS.fmtDateTime(r.requested_at))}</p></div>
+          <button class="btn primary small" data-request-reset="${r.customer_id}" data-name="${esc(r.customer_name)}" data-phone="${esc(r.customer_phone)}">Verify and create link</button></article>`).join("")}</div>` : `<div class="card"><p>No pending password reset requests.</p></div>`}
+      <h3 class="section-gap">Customer accounts</h3>
       ${list.length ? `<div class="table-wrap"><table><thead><tr><th>Customer</th><th>Registered phone</th><th>Email</th><th>Password access</th></tr></thead>
         <tbody>${list.map((c) => `<tr><td><strong>${esc(c.name)}</strong></td><td><a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></td><td>${esc(c.email)}</td>
           <td><button class="btn ghost small" data-reset-customer="${c.id}" data-name="${esc(c.name)}" data-phone="${esc(c.phone)}">Generate reset link</button></td></tr>`).join("")}</tbody></table></div>`
         : `<div class="card empty"><h2>No customers yet</h2></div>`}`;
 
-    KS.view().querySelectorAll("[data-reset-customer]").forEach((button) => button.addEventListener("click", async () => {
-      const verified = confirm(`Before continuing, verify the customer's identity by calling their registered phone number (${button.dataset.phone}).\n\nHave you verified that you are speaking with ${button.dataset.name}?`);
-      if (!verified) return;
+    const issueLink = async (button, customerId) => {
+      const verified = confirm(`Verify identity by calling the registered phone number (${button.dataset.phone}).\n\nHave you verified you are speaking with ${button.dataset.name}?`);
+      if (!verified) return false;
       button.disabled = true;
       try {
-        const result = await api(`/admin/customers/${button.dataset.resetCustomer}/password-reset`, {
+        const result = await api(`/admin/customers/${customerId}/password-reset`, {
           method: "POST", body: { identity_verified: true },
         });
         try {
@@ -254,8 +259,16 @@
         } catch (_) {
           prompt(`Copy this one-time reset link and share it privately with ${button.dataset.name}. It expires in 30 minutes and works once:`, result.reset_url);
         }
+        return true;
       } catch (err) { toast(err.message, "error"); }
       finally { button.disabled = false; }
+      return false;
+    };
+    KS.view().querySelectorAll("[data-reset-customer]").forEach((button) => button.addEventListener("click", async () => {
+      if (await issueLink(button, button.dataset.resetCustomer)) KS.render();
+    }));
+    KS.view().querySelectorAll("[data-request-reset]").forEach((button) => button.addEventListener("click", async () => {
+      if (await issueLink(button, button.dataset.requestReset)) KS.render();
     }));
   }
 

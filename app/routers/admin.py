@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import FRONTEND_URL, MAX_ASSIGN, PRICES, TIMEZONE
 from app.database import get_db
-from app.models import CashCollection, CashHandover, Delivery, PasswordReset, PayStatus, Payment, Role, Slot, Subscription, User
+from app.models import CashCollection, CashHandover, Delivery, PasswordReset, PasswordResetRequest, PayStatus, Payment, Role, Slot, Subscription, User
 from app.schemas import AssignIn, PartnerIn, RejectIn, payment_out, sub_out, user_out
 from app.security import hash_password, require
 from app.utils import iso, now_utc, today
@@ -25,9 +25,22 @@ def list_customers(_: User = Depends(admin_only), db: Session = Depends(get_db))
     return [{"id": u.id, "name": u.name, "email": u.email, "phone": u.phone} for u in customers]
 
 
+@router.get("/password-reset-requests")
+def list_password_reset_requests(_: User = Depends(admin_only), db: Session = Depends(get_db)):
+    requests = db.scalars(
+        select(PasswordResetRequest).where(PasswordResetRequest.status == "PENDING")
+        .order_by(PasswordResetRequest.requested_at)
+    ).all()
+    return [{
+        "id": item.id, "customer_id": item.customer.id, "customer_name": item.customer.name,
+        "customer_email": item.customer.email, "customer_phone": item.customer.phone,
+        "requested_at": iso(item.requested_at),
+    } for item in requests]
+
+
 @router.post("/customers/{customer_id}/password-reset")
 def create_customer_password_reset(customer_id: int, identity_verified: bool = Body(..., embed=True),
-                                   _: User = Depends(admin_only), db: Session = Depends(get_db)):
+                                   admin: User = Depends(admin_only), db: Session = Depends(get_db)):
     """Create a single-use reset link after the admin confirms identity verification."""
     if not identity_verified:
         raise HTTPException(400, "Verify the customer's identity before generating a reset link.")
@@ -48,6 +61,12 @@ def create_customer_password_reset(customer_id: int, identity_verified: bool = B
         expires_at=now + timedelta(minutes=30),
     )
     db.add(reset)
+    for item in db.scalars(select(PasswordResetRequest).where(
+        PasswordResetRequest.user_id == customer.id, PasswordResetRequest.status == "PENDING"
+    )):
+        item.status = "COMPLETED"
+        item.handled_at = now
+        item.handled_by = admin.id
     db.commit()
     # Do not log the token or URL. Return it only once to the authenticated admin.
     return {"reset_url": f"{FRONTEND_URL}/?reset_token={raw_token}", "expires_in_minutes": 30}

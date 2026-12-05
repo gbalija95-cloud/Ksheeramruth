@@ -59,6 +59,17 @@ class PasswordReset(Base):
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class PasswordResetRequest(Base):
+    __tablename__ = "password_reset_requests"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    requested_at: Mapped[datetime] = mapped_column(DateTime, default=now_utc)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    handled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    handled_by: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"), nullable=True)
+    customer: Mapped[User] = relationship(foreign_keys=[user_id])
+
+
 class Subscription(Base):
     __tablename__ = "subscriptions"
     id: Mapped[int] = mapped_column(primary_key=True)
