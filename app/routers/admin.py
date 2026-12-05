@@ -1,20 +1,56 @@
 """Admin portal: partners, bulk assignment, today's progress, payment checks, stats."""
+import hashlib
+import secrets
 from typing import Optional
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.config import MAX_ASSIGN, PRICES, TIMEZONE
+from app.config import FRONTEND_URL, MAX_ASSIGN, PRICES, TIMEZONE
 from app.database import get_db
-from app.models import CashCollection, CashHandover, Delivery, PayStatus, Payment, Role, Slot, Subscription, User
+from app.models import CashCollection, CashHandover, Delivery, PasswordReset, PayStatus, Payment, Role, Slot, Subscription, User
 from app.schemas import AssignIn, PartnerIn, RejectIn, payment_out, sub_out, user_out
 from app.security import hash_password, require
 from app.utils import iso, now_utc, today
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 admin_only = require(Role.ADMIN)
+
+
+@router.get("/customers")
+def list_customers(_: User = Depends(admin_only), db: Session = Depends(get_db)):
+    customers = db.scalars(select(User).where(User.role == Role.CUSTOMER.value).order_by(User.name)).all()
+    return [{"id": u.id, "name": u.name, "email": u.email, "phone": u.phone} for u in customers]
+
+
+@router.post("/customers/{customer_id}/password-reset")
+def create_customer_password_reset(customer_id: int, identity_verified: bool = Body(..., embed=True),
+                                   _: User = Depends(admin_only), db: Session = Depends(get_db)):
+    """Create a single-use reset link after the admin confirms identity verification."""
+    if not identity_verified:
+        raise HTTPException(400, "Verify the customer's identity before generating a reset link.")
+    customer = db.get(User, customer_id)
+    if not customer or customer.role != Role.CUSTOMER.value:
+        raise HTTPException(404, "Customer not found")
+
+    now = now_utc()
+    for previous in db.scalars(select(PasswordReset).where(
+        PasswordReset.user_id == customer.id, PasswordReset.used_at.is_(None)
+    )):
+        previous.used_at = now
+
+    raw_token = secrets.token_urlsafe(32)
+    reset = PasswordReset(
+        user_id=customer.id,
+        token_hash=hashlib.sha256(raw_token.encode()).hexdigest(),
+        expires_at=now + timedelta(minutes=30),
+    )
+    db.add(reset)
+    db.commit()
+    # Do not log the token or URL. Return it only once to the authenticated admin.
+    return {"reset_url": f"{FRONTEND_URL}/?reset_token={raw_token}", "expires_in_minutes": 30}
 
 
 # ---- delivery partners

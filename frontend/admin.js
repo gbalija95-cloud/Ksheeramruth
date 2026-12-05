@@ -5,7 +5,7 @@
   const MAX_ASSIGN = 50;
   const TABS = [
     { id: "overview", label: "Overview" }, { id: "assign", label: "Assign deliveries" }, { id: "progress", label: "Today's progress" },
-    { id: "payments", label: "Payments" }, { id: "cash", label: "Cash handovers" }, { id: "partners", label: "Delivery partners" },
+    { id: "payments", label: "Payments" }, { id: "cash", label: "Cash handovers" }, { id: "customers", label: "Customers" }, { id: "partners", label: "Delivery partners" },
   ];
   const REJECT_REASONS = ["Payment not found in the bank account", "Amount doesn't match", "Reference number looks wrong"];
 
@@ -14,7 +14,7 @@
     KS.pickTab(TABS);
     KS.shell(user, TABS, ui.tab, KS.loading());
     try {
-      await ({ overview, assign, progress, payments, cash: cashHandovers, partners }[ui.tab])();
+      await ({ overview, assign, progress, payments, cash: cashHandovers, customers, partners }[ui.tab])();
     } catch (err) { KS.showError(err); }
   };
 
@@ -227,6 +227,35 @@
       b.disabled = true;
       try { await api(`/admin/payments/${b.dataset.reject}/reject`, { method: "POST", body: { reason } }); toast("The customer will see the reason and can enter the reference again.", "ok"); KS.render(); }
       catch (err) { toast(err.message, "error"); b.disabled = false; }
+    }));
+  }
+
+  /* ---------------------------------------------------------- delivery partners */
+  async function customers() {
+    const list = await api("/admin/customers");
+    KS.view().innerHTML = `
+      <div class="page-head"><h2>Customers</h2><p>Generate a one-time password reset link after verifying the customer through their registered phone number.</p></div>
+      ${list.length ? `<div class="table-wrap"><table><thead><tr><th>Customer</th><th>Registered phone</th><th>Email</th><th>Password access</th></tr></thead>
+        <tbody>${list.map((c) => `<tr><td><strong>${esc(c.name)}</strong></td><td><a href="tel:${esc(c.phone)}">${esc(c.phone)}</a></td><td>${esc(c.email)}</td>
+          <td><button class="btn ghost small" data-reset-customer="${c.id}" data-name="${esc(c.name)}" data-phone="${esc(c.phone)}">Generate reset link</button></td></tr>`).join("")}</tbody></table></div>`
+        : `<div class="card empty"><h2>No customers yet</h2></div>`}`;
+
+    KS.view().querySelectorAll("[data-reset-customer]").forEach((button) => button.addEventListener("click", async () => {
+      const verified = confirm(`Before continuing, verify the customer's identity by calling their registered phone number (${button.dataset.phone}).\n\nHave you verified that you are speaking with ${button.dataset.name}?`);
+      if (!verified) return;
+      button.disabled = true;
+      try {
+        const result = await api(`/admin/customers/${button.dataset.resetCustomer}/password-reset`, {
+          method: "POST", body: { identity_verified: true },
+        });
+        try {
+          await navigator.clipboard.writeText(result.reset_url);
+          alert(`Reset link copied. Share it privately with ${button.dataset.name}. It expires in 30 minutes and works once.\n\n${result.reset_url}`);
+        } catch (_) {
+          prompt(`Copy this one-time reset link and share it privately with ${button.dataset.name}. It expires in 30 minutes and works once:`, result.reset_url);
+        }
+      } catch (err) { toast(err.message, "error"); }
+      finally { button.disabled = false; }
     }));
   }
 
