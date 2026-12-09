@@ -22,6 +22,27 @@
     window.history.replaceState({}, document.title, window.location.pathname);
   }
 
+  const appUrl = window.location.pathname + window.location.search + window.location.hash;
+  const appHistoryState = (extra = {}) => ({
+    ksApp: true, mode: KS.ui.authMode, tab: KS.ui.tab, ...extra,
+  });
+  const pushAppHistory = (extra = {}) => window.history.pushState(appHistoryState(extra), "", appUrl);
+  const replaceAppHistory = (extra = {}) => window.history.replaceState(appHistoryState(extra), "", appUrl);
+  window.history.replaceState(appHistoryState({ root: true }), "", appUrl);
+  window.history.pushState(appHistoryState({ guard: true }), "", appUrl);
+  window.addEventListener("popstate", (event) => {
+    const state = event.state;
+    if (!state?.ksApp) {
+      // Keep the browser on this SPA if there is no earlier in-app screen to return to.
+      window.history.pushState(appHistoryState({ guard: true }), "", appUrl);
+      return;
+    }
+    KS.ui.authMode = state.mode || "login";
+    KS.ui.tab = state.tab || null;
+    KS.render();
+    if (state.root) window.history.pushState(appHistoryState({ guard: true }), "", appUrl);
+  });
+
   /* ---------------------------------------------------------- helpers */
   KS.esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   KS.rupee = (n) => "₹" + Number(n).toLocaleString("en-IN");
@@ -136,7 +157,7 @@
     const v = KS.view();
     if (v) v.innerHTML = `<div class="error-box"><p>${KS.esc(err.message)}</p><button class="btn ghost small" data-act="retry">Try again</button></div>`;
   };
-  KS.setTab = (id) => { KS.ui.tab = id; KS.render(); };
+  KS.setTab = (id) => { KS.ui.tab = id; pushAppHistory(); KS.render(); };
   KS.pickTab = (tabs) => { if (!tabs.some((t) => t.id === KS.ui.tab)) KS.ui.tab = tabs[0].id; };
 
   root.addEventListener("click", (e) => {
@@ -144,7 +165,7 @@
     if (t) { KS.setTab(t.dataset.tab); return; }
     const a = e.target.closest("[data-act]");
     if (!a) return;
-    if (a.dataset.act === "logout") { KS.session.clear(); KS.ui.tab = null; KS.ui.authMode = "login"; KS.render(); }
+    if (a.dataset.act === "logout") { KS.session.clear(); KS.ui.tab = null; KS.ui.authMode = "login"; pushAppHistory(); KS.render(); }
     if (a.dataset.act === "retry") KS.render();
   });
 
@@ -199,7 +220,12 @@
         </section>
       </div>`;
 
-    root.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => { KS.ui.authMode = b.dataset.mode; KS.viewAuth(); }));
+    root.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+      KS.ui.authMode = b.dataset.mode;
+      KS.ui.tab = null;
+      pushAppHistory();
+      KS.viewAuth();
+    }));
     document.getElementById("authForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const val = (id) => (document.getElementById(id)?.value || "").trim();
@@ -219,6 +245,7 @@
         }
         KS.session.set(data.token, data.user);
         KS.ui.tab = null;
+        replaceAppHistory({ mode: "login", tab: null });
         if (reg) window.alert("Registration successful! Your account has been created.");
         else KS.toast(`Welcome, ${data.user.name}.`, "ok");
         KS.render();
