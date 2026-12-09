@@ -87,8 +87,10 @@ def _route_payload(rows, start, planning):
             "delivery_id": d.id, "status": d.status, "sequence": sequence, "leg_km": leg_km,
             "customer_name": c.name, "customer_phone": c.phone, "address": s.address,
             "latitude": s.latitude, "longitude": s.longitude, "size": s.size, "quantity": s.quantity,
-            "payment_method": s.payment_method, "payment_status": s.payment_status,
+            "payment_method": s.payment_method, "payment_status": s.payment_status, "plan_days": s.plan_days,
             "cash_amount": cash_amount, "cash_due_today": cash_amount > 0,
+            "cash_collected": d.cash_collection is not None,
+            "cash_collected_amount": d.cash_collection.amount if d.cash_collection is not None else 0,
             "failure_reason": d.failure_reason, "completed_at": iso(d.completed_at),
         }
 
@@ -195,17 +197,39 @@ def _close_if_done(d: Delivery) -> None:
 @router.post("/deliveries/{delivery_id}/complete")
 def complete_delivery(delivery_id: int, user: User = Depends(partner_only), db: Session = Depends(get_db)):
     d = _own_pending_delivery(db, delivery_id, user)
-    d.status, d.completed_at = "DELIVERED", now_utc()
     sub = d.subscription
+    if (sub.payment_method == Payment.CASH.value and sub.plan_days in (7, 15)
+            and _cash_due_for_delivery(d) > 0 and d.cash_collection is None):
+        raise HTTPException(409, "Collect the cash on this final delivery day before marking it delivered")
+    d.status, d.completed_at = "DELIVERED", now_utc()
     cash_due = _cash_due_for_delivery(d)
-    if sub.payment_method == Payment.CASH.value and cash_due > 0 and not db.scalar(
+    if (sub.payment_method == Payment.CASH.value and sub.plan_days not in (7, 15)
+            and cash_due > 0 and not db.scalar(
         select(CashCollection).where(CashCollection.delivery_id == d.id)
-    ):
+    )):
         db.add(CashCollection(delivery_id=d.id, partner_id=user.id,
                               amount=cash_due))
     _close_if_done(d)
     db.commit()
     return {"delivery_id": d.id, "status": d.status}
+
+
+@router.post("/deliveries/{delivery_id}/cash-collection")
+def collect_plan_cash(delivery_id: int, user: User = Depends(partner_only), db: Session = Depends(get_db)):
+    """Record the weekly/15-day COD balance only on the final active delivery day."""
+    d = _own_pending_delivery(db, delivery_id, user)
+    sub = d.subscription
+    if sub.payment_method != Payment.CASH.value or sub.plan_days not in (7, 15):
+        raise HTTPException(409, "Separate final-day cash collection only applies to weekly and 15-day cash plans")
+    if d.cash_collection is not None:
+        return {"delivery_id": d.id, "amount": d.cash_collection.amount, "status": "COLLECTED"}
+    amount = _cash_due_for_delivery(d)
+    if amount <= 0:
+        raise HTTPException(409, "Cash can only be collected on the plan's final delivery day")
+    collection = CashCollection(delivery_id=d.id, partner_id=user.id, amount=amount)
+    db.add(collection)
+    db.commit()
+    return {"delivery_id": d.id, "amount": amount, "status": "COLLECTED"}
 
 
 @router.post("/deliveries/{delivery_id}/fail")

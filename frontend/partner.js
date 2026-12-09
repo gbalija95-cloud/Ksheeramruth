@@ -15,18 +15,24 @@
   };
 
   const payNote = (s) => {
-    if (s.payment_method === "CASH") return s.cash_due_today
-      ? `<span class="badge cash">Collect ₹${Number(s.cash_amount || 0).toLocaleString("en-IN")}</span>`
-      : `<span class="badge cash">Collect on final day</span>`;
+    if (s.payment_method === "CASH" && [7, 15].includes(s.plan_days)) {
+      if (s.cash_collected) return `<span class="badge paid">Cash collected ₹${Number(s.cash_collected_amount || 0).toLocaleString("en-IN")}</span>`;
+      return s.cash_due_today
+        ? `<span class="badge cash">Collect ₹${Number(s.cash_amount || 0).toLocaleString("en-IN")} today</span>`
+        : `<span class="badge cash">Cash collection on final day</span>`;
+    }
+    if (s.payment_method === "CASH") return `<span class="badge cash">Collect ₹${Number(s.cash_amount || 0).toLocaleString("en-IN")}</span>`;
     if (s.payment_method === "POSTPAID") return `<span class="badge pending">Legacy UPI postpaid</span>`;
     return s.payment_status === "PAID" ? `<span class="badge paid">Paid by UPI</span>` : `<span class="badge pending">UPI not confirmed yet</span>`;
   };
 
   function actions(s) {
+    const finalDayCash = s.payment_method === "CASH" && [7, 15].includes(s.plan_days);
     return `<div class="actions">
       <a class="btn ghost small" href="${KS.mapsLink(s.latitude, s.longitude)}" target="_blank" rel="noopener">Navigate</a>
       <a class="btn ghost small" href="tel:${esc(s.customer_phone)}">Call</a>
-      <button class="btn primary small" data-done="${s.delivery_id}">${s.payment_method === "CASH" ? s.cash_due_today ? "Delivered + cash collected" : "Delivered · collect on final day" : "Delivered"}</button>
+      ${finalDayCash ? `<button class="btn ghost small" data-collect-cash="${s.delivery_id}" ${s.cash_due_today && !s.cash_collected ? "" : "disabled"}>${s.cash_collected ? "Cash collected" : s.cash_due_today ? `Collect ₹${Number(s.cash_amount || 0).toLocaleString("en-IN")}` : "Collect cash on final day"}</button>` : ""}
+      <button class="btn primary small" data-done="${s.delivery_id}">${finalDayCash ? "Mark delivered" : s.payment_method === "CASH" ? "Delivered + cash collected" : "Delivered"}</button>
       <button class="btn danger small" data-fail="${s.delivery_id}" data-name="${esc(s.customer_name)}">Not delivered</button>
     </div>`;
   }
@@ -95,6 +101,15 @@
       b.disabled = true;
       try { await api(`/partner/deliveries/${b.dataset.done}/complete`, { method: "POST" }); toast("Marked as delivered.", "ok"); KS.render(); }
       catch (err) { toast(err.message, "error"); b.disabled = false; }
+    }));
+    KS.view().querySelectorAll("[data-collect-cash]").forEach((b) => b.addEventListener("click", async () => {
+      if (!confirm(`Confirm that you collected ₹${Number(b.textContent.replace(/[^0-9.]/g, "")).toLocaleString("en-IN")} from the customer?`)) return;
+      b.disabled = true;
+      try {
+        const result = await api(`/partner/deliveries/${b.dataset.collectCash}/cash-collection`, { method: "POST" });
+        toast(`Collected ₹${Number(result.amount).toLocaleString("en-IN")} from the customer.`, "ok");
+        KS.render();
+      } catch (err) { toast(err.message, "error"); b.disabled = false; }
     }));
     KS.view().querySelectorAll("[data-fail]").forEach((b) => b.addEventListener("click", async () => {
       const reason = await KS.askReason({ title: `Why wasn't ${b.dataset.name} delivered?`, presets: FAIL_REASONS, confirmLabel: "Mark not delivered" });
