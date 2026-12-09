@@ -219,7 +219,8 @@
         }
         KS.session.set(data.token, data.user);
         KS.ui.tab = null;
-        KS.toast(`Welcome, ${data.user.name}.`, "ok");
+        if (reg) window.alert("Registration successful! Your account has been created.");
+        else KS.toast(`Welcome, ${data.user.name}.`, "ok");
         KS.render();
       } catch (err) {
         KS.toast(err.message, "error");
