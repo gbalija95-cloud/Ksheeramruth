@@ -85,6 +85,7 @@ def _route_payload(rows, start, planning):
         cash_amount = _cash_due_for_delivery(d) if s.payment_method == Payment.CASH.value else 0
         return {
             "delivery_id": d.id, "status": d.status, "sequence": sequence, "leg_km": leg_km,
+            "date": d.delivery_date.isoformat(),
             "customer_name": c.name, "customer_phone": c.phone, "address": s.address,
             "latitude": s.latitude, "longitude": s.longitude, "size": s.size, "quantity": s.quantity,
             "payment_method": s.payment_method, "payment_status": s.payment_status, "plan_days": s.plan_days,
@@ -128,12 +129,12 @@ def _add_route_extras(db: Session, user: User, slot: Slot, payload: dict) -> dic
     skipped = db.execute(
         select(Delivery, Subscription, User).join(Subscription, Delivery.subscription_id == Subscription.id)
         .join(User, Subscription.customer_id == User.id)
-        .where(Subscription.partner_id == user.id, Subscription.slot == slot.value,
+        .where(Subscription.partner_id == user.id, Subscription.status == "ACTIVE", Subscription.slot == slot.value,
                Delivery.delivery_date > today(), Delivery.status == "SKIPPED")
         .order_by(Delivery.delivery_date)
     ).all()
     payload["upcoming_skips"] = [
-        {"date": d.delivery_date.isoformat(), "customer_name": c.name, "address": s.address,
+        {"date": d.delivery_date.isoformat(), "customer_name": c.name, "customer_phone": c.phone, "address": s.address,
          "reason": d.failure_reason or "Skipped"} for d, s, c in skipped
     ]
     payload["cash_to_handover"] = round(db.scalar(

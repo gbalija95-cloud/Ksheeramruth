@@ -63,6 +63,8 @@
     const sm = data.summary;
     const slotBtn = (v) => `<button type="button" class="${ui.slot === v ? "active" : ""}" data-slot="${v}">${labels.slot[v]}</button>`;
     const next = data.stops[0];
+    const skippedToday = data.completed.filter((s) => s.status === "SKIPPED");
+    const closedStops = data.completed.filter((s) => s.status !== "SKIPPED");
 
     KS.view().innerHTML = `
       <div class="page-head"><h2>Today's route</h2>
@@ -78,6 +80,11 @@
         <div class="stat"><strong>${sm.failed}</strong><span class="stat-label">Not delivered</span></div>
         <div class="stat"><strong>${sm.skipped || 0}</strong><span class="stat-label">Skipped</span></div>
       </div>
+      ${skippedToday.length || data.upcoming_skips?.length ? `<section class="card done-list">
+        <h3>Customer skipped deliveries</h3>
+        ${skippedToday.length ? `<p><strong>Today</strong></p><ul>${skippedToday.map((s) => `<li>${KS.fmtDate(s.date)} — <strong>${esc(s.customer_name)}</strong>, ${esc(s.address)}${s.failure_reason ? `<br><span class="hint">${esc(s.failure_reason)}</span>` : ""}</li>`).join("")}</ul>` : ""}
+        ${data.upcoming_skips?.length ? `<p><strong>Upcoming</strong></p><ul>${data.upcoming_skips.map((s) => `<li>${KS.fmtDate(s.date)} — <strong>${esc(s.customer_name)}</strong>${s.customer_phone ? ` · <a href="tel:${esc(s.customer_phone)}">${esc(s.customer_phone)}</a>` : ""}, ${esc(s.address)}${s.reason ? `<br><span class="hint">${esc(s.reason)}</span>` : ""}</li>`).join("")}</ul>` : ""}
+      </section>` : ""}
       ${data.cash_handover_status === "RECEIVED" ? `<div class="card"><strong>Cash handover confirmed by admin.</strong></div>`
         : data.cash_handover_status === "SUBMITTED" ? `<div class="card"><strong>Cash handover submitted.</strong> Waiting for office confirmation.</div>`
         : data.cash_to_handover > 0 ? `<div class="card"><h3>Cash to hand over: ₹${Number(data.cash_to_handover).toLocaleString("en-IN")}</h3><p>After collecting today's cash from customers, hand it to the Ksheeramruth office${data.cash_pending_deliveries ? `. Complete ${data.cash_pending_deliveries} remaining cash delivery/deliveries first.` : " and submit the handover."}</p>${data.cash_pending_deliveries ? "" : `<button class="btn primary" id="cashHandover">I handed cash to the office</button>`}</div>` : ""}
@@ -89,10 +96,7 @@
       ${next ? `<div class="stack">${data.stops.map((s, i) => stopCard(s, i === 0)).join("")}</div>`
         : sm.assigned && !data.unmapped.length ? `<div class="card empty"><h2>All stops done</h2><p>Every delivery for ${labels.slot[ui.slot].toLowerCase()} is closed. Good work.</p></div>`
         : !sm.assigned ? `<div class="card empty"><h2>No deliveries for this time</h2><p>When the admin assigns customers to you, today's stops show up here in the order to visit them.</p><button class="btn ghost" data-act="retry">Refresh</button></div>` : ""}
-      ${data.completed.length ? `<details class="card done-list"><summary>Done (${data.completed.length})</summary><ul>${data.completed.map(doneRow).join("")}</ul></details>` : ""}`;
-    if (data.upcoming_skips?.length) {
-      KS.view().insertAdjacentHTML("beforeend", `<details class="card done-list"><summary>Upcoming skipped deliveries (${data.upcoming_skips.length})</summary><ul>${data.upcoming_skips.map((s) => `<li>${KS.fmtDate(s.date)} — <strong>${esc(s.customer_name)}</strong>, ${esc(s.address)}${s.reason ? `<br><span class="hint">${esc(s.reason)}</span>` : ""}</li>`).join("")}</ul></details>`);
-    }
+      ${closedStops.length ? `<details class="card done-list"><summary>Done or not delivered (${closedStops.length})</summary><ul>${closedStops.map(doneRow).join("")}</ul></details>` : ""}`;
 
     if (document.getElementById("routeMap")) KS.maps.route(document.getElementById("routeMap"), data);
 
