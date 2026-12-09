@@ -107,11 +107,11 @@
           <div class="field"><span class="field-label">Packs per day</span>
             <div class="stepper"><button type="button" data-qty="-1" aria-label="Fewer packs">−</button><output id="qty" aria-live="polite">1</output><button type="button" data-qty="1" aria-label="More packs">+</button></div></div>
           <div class="field"><span class="field-label">Plan length</span>
-            <div class="choice-row">${pr.plans_days.map((d) => choice("plan_days", d, d === 7 ? "Weekly (7 days)" : d + " days", d === 30 && pr.monthly_prepaid_discount_percent ? `${pr.monthly_prepaid_discount_percent}% off with UPI prepaid` : "")).join("")}</div></div>
+            <div class="choice-row">${[1, ...pr.plans_days].map((d) => choice("plan_days", d, d === 1 ? "One-time delivery" : d === 7 ? "Weekly (7 days)" : d + " days", d === 1 ? "Tomorrow only · cash on delivery" : d === 30 && pr.monthly_prepaid_discount_percent ? `${pr.monthly_prepaid_discount_percent}% off with UPI prepaid` : "")).join("")}</div></div>
           <div class="field"><span class="field-label">Delivery time</span>
             <div class="choice-row">${choice("slot", "MORNING", "Morning", "")}${choice("slot", "EVENING", "Evening", "")}</div></div>
           <div class="field"><span class="field-label">Payment</span>
-            <div class="choice-row">${choice("payment_method", "UPI", "UPI prepaid", "Pay the plan total before deliveries begin")}${choice("payment_method", "CASH", "Cash on delivery", "Pay the partner at each delivery")}</div></div>
+            <div class="choice-row">${choice("payment_method", "UPI", "UPI prepaid", "Pay the plan total before deliveries begin")}${choice("payment_method", "CASH", "Cash on delivery", "Weekly and 15-day plans are collected on the final day")}</div></div>
           <div class="field"><label for="start">First delivery</label><input id="start" type="date" min="${KS.today()}" value="${KS.addDays(KS.today(), 1)}"></div>
           <div class="field"><label for="addr">Delivery address</label><textarea id="addr" placeholder="House number, street, area, landmark">${esc(user.address || "")}</textarea></div>
           <div class="field"><span class="field-label">Pin your doorstep</span>
@@ -171,8 +171,8 @@
           <dt>Deliveries</dt><dd>${KS.fmtDate(start)} to ${KS.fmtDate(KS.addDays(start, f.plan_days - 1))}</dd>
           ${discount ? `<dt>Monthly prepaid discount (${discountPercent}%)</dt><dd>−${rupee(discount)}</dd>` : ""}
         </dl>
-        <div class="total"><span>${f.payment_method === "UPI" ? "Total" : "Plan estimate before skips"}</span><strong>${rupee(total)}</strong></div>
-        <small>${f.payment_method === "UPI" ? `Skip any dates before paying; the UPI amount will update.${discount ? ` The ${discountPercent}% monthly discount is included.` : ""} Deliveries begin after admin confirms payment.` : "The amount is an estimate; cash is collected for each delivery."}</small>`;
+        <div class="total"><span>${f.payment_method === "UPI" ? "Total" : f.plan_days === 1 ? "Cash due tomorrow" : [7, 15].includes(f.plan_days) ? "Cash due on final day" : "Plan estimate"}</span><strong>${rupee(total)}</strong></div>
+        <small>${f.payment_method === "UPI" ? `Skip any dates before paying; the UPI amount will update.${discount ? ` The ${discountPercent}% monthly discount is included.` : ""} Deliveries begin after admin confirms payment.` : f.plan_days === 1 ? "One-time order for tomorrow. Pay the delivery partner when the milk is delivered." : [7, 15].includes(f.plan_days) ? "The delivery partner collects the balance for successful delivery days on the final delivery day." : "Cash is collected from the delivery partner at each completed delivery."}</small>`;
     };
     summary();
 
@@ -182,7 +182,20 @@
       if (c) {
         const g = c.dataset.group;
         f[g] = g === "plan_days" ? Number(c.dataset.value) : c.dataset.value;
+        if (g === "plan_days" && f.plan_days === 1) f.payment_method = "CASH";
+        if (g === "payment_method" && f.payment_method === "UPI" && f.plan_days === 1) f.plan_days = 7;
         form.querySelectorAll(`.choice[data-group="${g}"]`).forEach((x) => { const on = x === c; x.classList.toggle("active", on); x.setAttribute("aria-pressed", on); });
+        if (g !== "payment_method") form.querySelectorAll('.choice[data-group="payment_method"]').forEach((x) => { const on = x.dataset.value === f.payment_method; x.classList.toggle("active", on); x.setAttribute("aria-pressed", on); });
+        if (g !== "plan_days") form.querySelectorAll('.choice[data-group="plan_days"]').forEach((x) => { const on = Number(x.dataset.value) === f.plan_days; x.classList.toggle("active", on); x.setAttribute("aria-pressed", on); });
+        const startInput = document.getElementById("start");
+        if (f.plan_days === 1) {
+          startInput.value = KS.addDays(KS.today(), 1);
+          startInput.min = startInput.value;
+          startInput.disabled = true;
+        } else {
+          startInput.disabled = false;
+          startInput.min = KS.today();
+        }
         summary();
       }
       const q = e.target.closest("[data-qty]");
@@ -217,7 +230,9 @@
           <h2>You're subscribed.</h2>
           <p>${esc(labels.size[sub.size])} × ${sub.quantity}, ${esc(labels.slot[sub.slot].toLowerCase())} delivery from ${KS.fmtDate(sub.start_date)} to ${KS.fmtDate(sub.end_date)}.</p>
           <p><strong>Total ${rupee(sub.total_price)}.</strong> ${sub.payment_method === "CASH"
-            ? "Pay the delivery partner in cash at each delivery. We'll assign one shortly."
+            ? sub.plan_days === 1 ? "Pay the delivery partner when tomorrow's one-time delivery arrives. We'll assign one shortly."
+              : [7, 15].includes(sub.plan_days) ? "The delivery partner collects the balance for delivered days on the final delivery day. We'll assign one shortly."
+                : "Pay the delivery partner in cash at each delivery. We'll assign one shortly."
             : sub.payment_method === "POSTPAID"
               ? "Your final UPI bill is due after the plan ends. Only delivered days will be charged. We'll assign a delivery partner shortly."
               : "Pay the full plan amount below. Deliveries start after admin confirms payment; skipped dates must be selected before submitting payment."}</p>

@@ -38,7 +38,8 @@ def payment_info():
 @router.post("/subscriptions", status_code=201)
 def create_subscription(body: SubscriptionIn, user: User = Depends(require(Role.CUSTOMER)),
                         db: Session = Depends(get_db)):
-    if body.plan_days not in PLAN_DAYS:
+    is_one_day_cash = body.plan_days == 1 and body.payment_method == Payment.CASH
+    if body.plan_days not in PLAN_DAYS and not is_one_day_cash:
         raise HTTPException(422, f"plan_days must be one of {sorted(PLAN_DAYS)}")
     if body.payment_method == Payment.POSTPAID:
         raise HTTPException(422, "New UPI subscriptions must be prepaid. Choose UPI or cash on delivery.")
@@ -52,6 +53,8 @@ def create_subscription(body: SubscriptionIn, user: User = Depends(require(Role.
     start = body.start_date or (today() + timedelta(days=1))
     if start < today():
         raise HTTPException(422, "start_date cannot be in the past")
+    if body.plan_days == 1 and (body.payment_method != Payment.CASH or start != today() + timedelta(days=1)):
+        raise HTTPException(422, "One-time delivery is cash on delivery and can only be booked for tomorrow.")
     total, _ = plan_price(body.size.value, body.quantity, body.plan_days, body.plan_days,
                           body.payment_method.value)
     sub = Subscription(

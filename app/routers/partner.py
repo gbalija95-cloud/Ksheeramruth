@@ -42,6 +42,30 @@ def _start_point(rows, lat: Optional[float], lng: Optional[float]):
     return None
 
 
+def _cash_due_for_delivery(delivery: Delivery) -> float:
+    """COD is daily except weekly/15-day plans, which settle at their final delivery."""
+    sub = delivery.subscription
+    if sub.payment_method != Payment.CASH.value:
+        return 0.0
+    daily_amount = round(PRICES.get(sub.size, 0) * sub.quantity, 2)
+    if sub.plan_days not in (7, 15):
+        return daily_amount
+
+    pending_others = any(
+        other.id != delivery.id and other.status == "PENDING" for other in sub.deliveries
+    )
+    if delivery.delivery_date < sub.end_date and pending_others:
+        return 0.0
+
+    delivered_count = sum(1 for other in sub.deliveries if other.status == "DELIVERED")
+    if delivery.status == "PENDING":
+        delivered_count += 1  # This delivery is charged only once the agent delivers it.
+    collected = sum(
+        other.cash_collection.amount for other in sub.deliveries if other.cash_collection is not None
+    )
+    return max(0.0, round(daily_amount * delivered_count - collected, 2))
+
+
 def _ensure_order(db: Session, rows, start, force: bool):
     """Plan the pending stops. The order is saved, so it stays stable as the day goes on."""
     pending = [(d, s) for d, s, _ in rows if d.status == "PENDING" and s.latitude is not None]
@@ -58,12 +82,13 @@ def _ensure_order(db: Session, rows, start, force: bool):
 
 def _route_payload(rows, start, planning):
     def stop(d, s, c, sequence=None, leg_km=None):
+        cash_amount = _cash_due_for_delivery(d) if s.payment_method == Payment.CASH.value else 0
         return {
             "delivery_id": d.id, "status": d.status, "sequence": sequence, "leg_km": leg_km,
             "customer_name": c.name, "customer_phone": c.phone, "address": s.address,
             "latitude": s.latitude, "longitude": s.longitude, "size": s.size, "quantity": s.quantity,
             "payment_method": s.payment_method, "payment_status": s.payment_status,
-            "cash_amount": round(PRICES.get(s.size, 0) * s.quantity, 2) if s.payment_method == Payment.CASH.value else 0,
+            "cash_amount": cash_amount, "cash_due_today": cash_amount > 0,
             "failure_reason": d.failure_reason, "completed_at": iso(d.completed_at),
         }
 
@@ -172,11 +197,12 @@ def complete_delivery(delivery_id: int, user: User = Depends(partner_only), db: 
     d = _own_pending_delivery(db, delivery_id, user)
     d.status, d.completed_at = "DELIVERED", now_utc()
     sub = d.subscription
-    if sub.payment_method == Payment.CASH.value and not db.scalar(
+    cash_due = _cash_due_for_delivery(d)
+    if sub.payment_method == Payment.CASH.value and cash_due > 0 and not db.scalar(
         select(CashCollection).where(CashCollection.delivery_id == d.id)
     ):
         db.add(CashCollection(delivery_id=d.id, partner_id=user.id,
-                              amount=round(PRICES.get(sub.size, 0) * sub.quantity, 2)))
+                              amount=cash_due))
     _close_if_done(d)
     db.commit()
     return {"delivery_id": d.id, "status": d.status}
